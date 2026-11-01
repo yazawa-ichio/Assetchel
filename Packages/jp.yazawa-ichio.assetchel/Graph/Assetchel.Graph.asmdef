@@ -1,0 +1,16 @@
+{
+  "name": "Assetchel.Graph",
+  "rootNamespace": "Assetchel.Graph",
+  "references": [
+    "Assetchel"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
