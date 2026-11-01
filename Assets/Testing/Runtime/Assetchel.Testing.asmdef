@@ -1,0 +1,17 @@
+{
+  "name": "Assetchel.Testing",
+  "rootNamespace": "Assetchel.Testing",
+  "references": [
+    "Assetchel",
+    "Assetchel.Graph"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

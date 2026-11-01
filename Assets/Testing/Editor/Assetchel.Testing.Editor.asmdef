@@ -1,0 +1,21 @@
+{
+  "name": "Assetchel.Testing.Editor",
+  "rootNamespace": "Assetchel.Testing.Editor",
+  "references": [
+    "Assetchel",
+    "Assetchel.Editor",
+    "Assetchel.Graph",
+    "Assetchel.Testing"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
