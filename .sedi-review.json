@@ -1,0 +1,9 @@
+{
+  "base": "main",
+  "rule": "unity",
+  "rules": {
+    "unity": [
+      ":(exclude,glob)**/*.cs.meta"
+    ]
+  }
+}
