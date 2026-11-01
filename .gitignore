@@ -1,0 +1,48 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+*.csproj
+*.sln
+*.slnx
+*.pidb
+*.booproj
+*.suo
+*.user
+*.userprefs
+*.unityproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-buildid.txt
+Assets/InitTestScene*.unity
+Assets/InitTestScene*.unity.meta
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# テストが作るもの
+/Assets/Testing/Fixture/
+/Assets/Testing/Fixture.meta
+/AssetchelBuild/
+/AssetchelCache/
+/RawContent/
+/TestResults/
+
+# OS
+.DS_Store
+Thumbs.db
+.vsconfig
