@@ -46,4 +46,20 @@ namespace Assetchel
 
 		public string Bundle { get; }
 	}
+
+	/// <summary>Resources の一覧にあるキーだが、Resources から読めなかった（一覧が古い、型が合わないなど）。</summary>
+	public sealed class AssetchelResourceMissingException : Exception
+	{
+		public AssetchelResourceMissingException(string key, string path, Type type)
+			: base($"Cannot load from Resources ({type.Name}): {key} -> {path}")
+		{
+			Key = key;
+			Path = path;
+		}
+
+		public string Key { get; }
+
+		/// <summary>Resources からのパス。</summary>
+		public string Path { get; }
+	}
 }

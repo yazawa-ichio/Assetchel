@@ -163,6 +163,26 @@ DependsOn: [{ base: [x, y] }, { dlc: [z] }] → 2 = base/x, 3 = base/y, 4 = dlc/
 | --- | --- | --- | --- | --- | --- |
 | 規則が適用されたアセット | アセットのパス | 規則のフォルダー | バンドル名 | パッケージ名 | キー。バリアントがある場合は` [locale=ja]`のように続けます。キーが無い場合は空 |
 | 依存として含まれたアセット | アセットのパス | `(dependency)` | バンドル名 | パッケージ名 | 空 |
+| Resourcesから読むアセット | アセットのパス | 規則のフォルダー | 空 | `(resources)` | キー（規則が適用されたアセットと同じ形式） |
+
+## リソースの一覧
+
+Resourcesから読むアセットの一覧です（[Resources](resources.md#リソースの一覧)）。Playerのビルドの前に`Assets/AssetchelGenerated/Resources/assetchel_resources.json`に書き出し、実行時は`Resources.Load<TextAsset>("assetchel_resources")`で読み込みます。目録と同じく、`JsonUtility`で読み込める形式です。
+
+| 項目 | 型 | 内容 |
+| --- | --- | --- |
+| `Format` | int | 形式のバージョン。現在は`1`です。`1`以外の一覧を読み込むと、`FormatException`で失敗します |
+| `Entries` | ResourceEntry[] | キーの順。同じキーはバリアントの指定の順 |
+
+### ResourceEntry
+
+| 項目 | 型 | 内容 |
+| --- | --- | --- |
+| `Key` | string | キー。バリアントの指定は取り除いてあります |
+| `Guid` | string | アセットのGUID。記録のための項目で、読み込みには使いません |
+| `Path` | string | `Resources`フォルダーより下のパス。拡張子は付けません。`Resources.Load`に渡します |
+| `Type` | string | 主アセットの型名（名前空間を含まない短い名前）。記録のための項目です |
+| `Variants` | string[] | バリアントの指定（`locale=ja`の形式）。無い場合は空。選び方は目録と同じです |
 
 ## キャッシュフォルダー
 

@@ -64,6 +64,19 @@ namespace Assetchel.Editor
 		Off,
 	}
 
+	/// <summary>規則が当たったアセットをどこから読むか。</summary>
+	public enum AssetchelStorage
+	{
+		/// <summary>バンドルに入れる。</summary>
+		Bundle,
+
+		/// <summary>
+		/// Player の Resources から読む。対象は <c>Resources</c> フォルダーの中のアセットだけで、まとめ方・ビルドセット・パッケージ・暗号化は
+		/// 既定のままにする。
+		/// </summary>
+		Resources,
+	}
+
 	[Serializable]
 	public sealed class AssetchelPackRuleData
 	{
@@ -76,6 +89,7 @@ namespace Assetchel.Editor
 		/// <summary><c>.png</c> の形。大文字と小文字は区別しない。</summary>
 		public string[] IgnoreExtensions = Array.Empty<string>();
 
+		public AssetchelStorage Storage = AssetchelStorage.Bundle;
 		public AssetchelGrouping Grouping = AssetchelGrouping.Folder;
 		public AssetchelKeyMode Key = AssetchelKeyMode.None;
 

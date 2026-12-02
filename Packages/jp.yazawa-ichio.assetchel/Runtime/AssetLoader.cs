@@ -21,6 +21,12 @@ namespace Assetchel
 		static AssetchelRuntime s_Runtime;
 		static readonly List<EntryInfo> s_PreloadEntries = new List<EntryInfo>();
 
+		/// <summary>Resources から読むキーの表。<see cref="Shutdown"/> では消さない。</summary>
+		static ResourceRegistry s_Resources;
+
+		/// <summary>読み分け。Resources の読み込みにも使うので、核とは別に持ち、<see cref="Shutdown"/> では消さない。</summary>
+		static readonly Dictionary<string, string> s_Variants = new Dictionary<string, string>(StringComparer.Ordinal);
+
 		/// <summary>前回の終了で閉じ始めたバンドル。閉じ終わるまで、次の初期化で同じバンドルを開けない。</summary>
 		static readonly List<(AssetBundleUnloadOperation Operation, Stream Stream)> s_Unloading =
 			new List<(AssetBundleUnloadOperation, Stream)>();
@@ -33,6 +39,70 @@ namespace Assetchel
 		static AssetchelDevelopmentFaults s_DevelopmentFaults;
 
 		public static bool IsInitialized => s_Runtime != null;
+
+		/// <summary><see cref="InitializeResources"/> が済んでいるか。<see cref="InitializeAsync"/> の後も true。</summary>
+		public static bool IsResourcesInitialized => s_Resources != null;
+
+#if UNITY_EDITOR
+		/// <summary>Editor では一覧のファイルを使わず、ライブラリの Editor 側が規則から求めたものを使う。</summary>
+		internal static Func<ResourceRegistry> EditorResources;
+#endif
+
+		/// <summary>
+		/// Resources から読むキーを読めるようにする。同期で、ファイルも通信も使わない。2 回目からは何もしない。
+		/// <see cref="InitializeAsync"/> と <see cref="Initialize"/> も最初に呼ぶ。<see cref="Shutdown"/> の後も残る。
+		/// </summary>
+		public static void InitializeResources()
+		{
+			if (s_Resources != null)
+			{
+				return;
+			}
+			ResourceRegistry resources = null;
+#if UNITY_EDITOR
+			resources = EditorResources?.Invoke();
+#endif
+			s_Resources = resources ?? ResourceRegistry.LoadFromResources();
+			Log.Info("Resources ready ({0} keys)", s_Resources.Count);
+			WatchPlayMode();
+		}
+
+		/// <summary>ドメインを再読み込みしない設定でも、Play モードを抜けたら状態を捨てる。</summary>
+		static void WatchPlayMode()
+		{
+#if UNITY_EDITOR
+			UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+			UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+#endif
+		}
+
+		/// <summary>Resources から読むキーか。読み分けは見ない。</summary>
+		public static bool IsResourceKey(string key)
+		{
+			return RequireResources().Contains(key);
+		}
+
+		/// <summary>テストと Play モードの終了で、Resources の表と読み分けを捨てる。</summary>
+		internal static void ResetResources()
+		{
+			s_Resources = null;
+			s_Variants.Clear();
+		}
+
+		static ResourceRegistry RequireResources()
+		{
+			return s_Resources ?? throw new InvalidOperationException(
+				"Assetchel Resources are not initialized. Call InitializeResources or InitializeAsync first.");
+		}
+
+		static bool TryGetResource(string key, out ResourceEntryData entry)
+		{
+			entry = null;
+			return s_Resources != null && s_Resources.TryResolve(key, s_Variants, out entry);
+		}
+
+		/// <summary>Resources だけを用意した状態か。このときバンドルのキーは無いものとして扱う。</summary>
+		static bool ResourcesOnly => s_Runtime == null && s_Resources != null;
 
 		/// <summary>全てのエラーを流す。再試行する失敗も流す。</summary>
 		public static event Action<AssetchelError> Error;
@@ -98,6 +168,7 @@ namespace Assetchel
 		public static async ValueTask InitializeAsync(AssetchelSetup setup, CancellationToken cancellation = default)
 		{
 			RequireNotInitialized(setup);
+			InitializeResources();
 			s_Initializing = true;
 			try
 			{
@@ -137,7 +208,7 @@ namespace Assetchel
 						(catalog, hash) = await ReadUrlCatalogAsync(setup.BuiltinRoot, setup.Package, cancellation);
 					}
 				}
-				var runtime = CreateRuntime(setup, cached);
+				var runtime = CreateRuntime(setup, cached, s_Resources);
 				try
 				{
 					runtime.SetPackageRoot(setup.Package, setup.BuiltinRoot, null, builtin, null);
@@ -169,9 +240,10 @@ namespace Assetchel
 			{
 				throw new InvalidOperationException("ShutdownAsync is still in progress. Use InitializeAsync to wait for it.");
 			}
+			InitializeResources();
 			FinishUnloads(true);
 			ClearPlainFolder(PlainFolder);
-			Start(CreateLocal(setup));
+			Start(CreateLocal(setup, s_Resources));
 		}
 
 		/// <summary>閉じ終わったものを片付け、残っている数を返す。</summary>
@@ -195,7 +267,8 @@ namespace Assetchel
 		}
 
 		/// <summary>手元の目録だけで核を作る。<see cref="AssetLoader"/> には結ばない（Editor の道具が別に持つ）。</summary>
-		internal static AssetchelRuntime CreateLocal(AssetchelSetup setup)
+		/// <param name="reserved">目録が使えないキー（Resources から読むもの）。</param>
+		internal static AssetchelRuntime CreateLocal(AssetchelSetup setup, ResourceRegistry reserved = null)
 		{
 			if (setup == null)
 			{
@@ -212,7 +285,7 @@ namespace Assetchel
 			{
 				throw new FileNotFoundException($"Catalog not found: {setup.Package} ({setup.CacheRoot} / {setup.BuiltinRoot})");
 			}
-			var runtime = CreateRuntime(setup, ListFiles(setup.CacheRoot));
+			var runtime = CreateRuntime(setup, ListFiles(setup.CacheRoot), reserved);
 			try
 			{
 				runtime.SetPackageRoot(setup.Package, setup.BuiltinRoot, null, ListFilesNow(setup.BuiltinRoot), null);
@@ -265,7 +338,7 @@ namespace Assetchel
 			}
 		}
 
-		static AssetchelRuntime CreateRuntime(AssetchelSetup setup, HashSet<string> cached)
+		static AssetchelRuntime CreateRuntime(AssetchelSetup setup, HashSet<string> cached, ResourceRegistry reserved)
 		{
 			var runtime = new AssetchelRuntime(setup, cached)
 			{
@@ -274,11 +347,16 @@ namespace Assetchel
 				RetryHandler = s_RetryHandler,
 				DevelopmentFaults = s_DevelopmentFaults,
 			};
+			runtime.Registry.Reserved = reserved;
 			return runtime;
 		}
 
 		static void Start(AssetchelRuntime runtime)
 		{
+			foreach (var pair in s_Variants)
+			{
+				runtime.SetVariant(pair.Key, pair.Value);
+			}
 			s_Runtime = runtime;
 			s_Setup = SetupOf(runtime);
 			Log.Info("initialized {0} (cache {1}, built-in {2}, remote {3})", s_Setup.Package, s_Setup.CacheRoot, s_Setup.BuiltinRoot, s_Setup.RemoteBaseUrl);
@@ -288,10 +366,7 @@ namespace Assetchel
 			}
 			Application.quitting -= Shutdown;
 			Application.quitting += Shutdown;
-#if UNITY_EDITOR
-			UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
-			UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
-#endif
+			WatchPlayMode();
 		}
 
 		static AssetchelSetup SetupOf(AssetchelRuntime runtime) => runtime.Setup;
@@ -521,6 +596,7 @@ namespace Assetchel
 				Shutdown();
 				FinishUnloads(true);
 				s_ShuttingDown = null;
+				ResetResources();
 			}
 		}
 #endif
@@ -595,6 +671,28 @@ namespace Assetchel
 		public static ValueTask<GameObject> InstantiateAsync(AssetRef<GameObject> reference, Transform parent, AssetLoadOptions options = default)
 			=> Instantiate(reference.Key, parent, options);
 
+		/// <summary>
+		/// Resources から読むキーを、その場で読む。バンドルのキーなら <see cref="InvalidOperationException"/>。
+		/// 参照の数は数えない。持ち主は、ほかの読み込みとそろえるために受け取る。
+		/// </summary>
+		public static T LoadResource<T>(string key, Component owner) where T : Object
+			=> LoadResourceSync<T>(key, owner);
+
+		public static T LoadResource<T>(string key, GameObject owner) where T : Object
+			=> LoadResourceSync<T>(key, owner);
+
+		public static T LoadResource<T>(string key, AssetScope owner) where T : Object
+			=> LoadResourceSync<T>(key, owner);
+
+		public static T LoadResource<T>(AssetRef<T> reference, Component owner) where T : Object
+			=> LoadResourceSync<T>(reference.Key, owner);
+
+		public static T LoadResource<T>(AssetRef<T> reference, GameObject owner) where T : Object
+			=> LoadResourceSync<T>(reference.Key, owner);
+
+		public static T LoadResource<T>(AssetRef<T> reference, AssetScope owner) where T : Object
+			=> LoadResourceSync<T>(reference.Key, owner);
+
 		/// <summary>シーンが閉じたらバンドルを手放す。Play モード中にだけ使える。</summary>
 		public static ValueTask<Scene> LoadSceneAsync(string key, LoadSceneMode mode, AssetLoadOptions options = default)
 			=> LoadScene(key, mode, options);
@@ -622,10 +720,26 @@ namespace Assetchel
 		public static ValueTask<string> GetRawPathAsync(string key, AssetScope owner, AssetLoadOptions options = default)
 			=> GetRawPath(key, owner, options);
 
-		/// <summary>読み分け（例: <c>locale</c> を <c>ja</c>）を切り替える。読み込み済みのものは差し替えない。null で外す。</summary>
+		/// <summary>
+		/// 読み分け（例: <c>locale</c> を <c>ja</c>）を切り替える。読み込み済みのものは差し替えない。null で外す。
+		/// 初期化の前でも設定でき、<see cref="Shutdown"/> しても残る。
+		/// </summary>
 		public static void SetVariant(string name, string value)
 		{
-			Runtime.SetVariant(name, value);
+			if (name == null)
+			{
+				throw new ArgumentNullException(nameof(name));
+			}
+			if (value == null)
+			{
+				s_Variants.Remove(name);
+			}
+			else
+			{
+				s_Variants[name] = value;
+			}
+			s_Runtime?.SetVariant(name, value);
+			WatchPlayMode();
 		}
 
 #if UNITY_EDITOR
@@ -638,6 +752,14 @@ namespace Assetchel
 		/// <summary>そのキーに要るバンドルが全部手元にあるか。</summary>
 		public static bool IsDownloaded(string key)
 		{
+			if (TryGetResource(key, out _))
+			{
+				return true;
+			}
+			if (ResourcesOnly)
+			{
+				throw new AssetKeyNotFoundException(key);
+			}
 			var runtime = Runtime;
 			if (!runtime.TryGetEntry(key, out var entry))
 			{
@@ -864,6 +986,14 @@ namespace Assetchel
 		static ValueTask<T> Load<T>(string key, object owner, AssetLoadOptions options) where T : Object
 		{
 			RequireOwner(owner);
+			if (TryGetResource(key, out var resource))
+			{
+				return LoadResource<T>(key, resource, owner, options.Cancellation);
+			}
+			if (ResourcesOnly)
+			{
+				return new ValueTask<T>(Task.FromException<T>(ResourcesOnlyKeyNotFound(key)));
+			}
 			var runtime = Runtime;
 			if (!runtime.TryGetEntry(key, out var entry))
 			{
@@ -900,9 +1030,112 @@ namespace Assetchel
 			return error;
 		}
 
+		static Exception ResourcesOnlyKeyNotFound(string key)
+		{
+			var error = new AssetKeyNotFoundException(key);
+			ReportWithoutRuntime(AssetchelErrorKind.LoadAsset, key, error);
+			return error;
+		}
+
+		/// <summary>Resources の読み込みは核が無くても動くので、核を通さずに <see cref="Error"/> へ流す。</summary>
+		static void ReportWithoutRuntime(AssetchelErrorKind kind, string subject, Exception exception)
+		{
+			if (s_Runtime != null)
+			{
+				s_Runtime.RaiseError(kind, subject, exception);
+				return;
+			}
+			Log.Error("{0} error: {1}: {2}", kind, subject, exception.Message);
+			try
+			{
+				Error?.Invoke(new AssetchelError { Kind = kind, Subject = subject, Exception = exception, Attempt = 1 });
+			}
+			catch (Exception handlerException)
+			{
+				Log.Error("{0}", handlerException);
+			}
+		}
+
+		/// <summary>
+		/// Resources から読む。参照の数は数えず、持ち主は読み込みの途中で破棄されたかを見るだけに使う。
+		/// Unity の読み込みは止められないので、取り消しは読み終えてから反映する。
+		/// </summary>
+		static ValueTask<T> LoadResource<T>(string key, ResourceEntryData entry, object owner, CancellationToken cancellation) where T : Object
+		{
+			if (!Application.isPlaying)
+			{
+				// Play モードの外ではフレームが進まないので、その場で読む
+				try
+				{
+					return new ValueTask<T>(LoadResourceNow<T>(key, entry));
+				}
+				catch (Exception error)
+				{
+					return new ValueTask<T>(Task.FromException<T>(error));
+				}
+			}
+			return LoadResourceLater<T>(key, entry, owner, cancellation);
+		}
+
+		static async ValueTask<T> LoadResourceLater<T>(string key, ResourceEntryData entry, object owner, CancellationToken cancellation) where T : Object
+		{
+			Log.Debug("load resource {0} ({1}): {2}", key, typeof(T), entry.Path);
+			var request = Resources.LoadAsync(entry.Path, typeof(T));
+			while (!request.isDone)
+			{
+				await Awaitable.NextFrameAsync();
+			}
+			cancellation.ThrowIfCancellationRequested();
+			if (!IsOwnerAlive(owner))
+			{
+				throw new OperationCanceledException("The owner was destroyed: " + key);
+			}
+			return request.asset as T ?? throw ResourceMissing(key, entry, typeof(T));
+		}
+
+		static T LoadResourceNow<T>(string key, ResourceEntryData entry) where T : Object
+		{
+			return Resources.Load(entry.Path, typeof(T)) as T ?? throw ResourceMissing(key, entry, typeof(T));
+		}
+
+		static Exception ResourceMissing(string key, ResourceEntryData entry, Type type)
+		{
+			var error = new AssetchelResourceMissingException(key, entry.Path, type);
+			ReportWithoutRuntime(AssetchelErrorKind.LoadAsset, key, error);
+			return error;
+		}
+
+		static T LoadResourceSync<T>(string key, object owner) where T : Object
+		{
+			RequireOwner(owner);
+			var resources = RequireResources();
+			if (resources.TryResolve(key, s_Variants, out var entry))
+			{
+				return LoadResourceNow<T>(key, entry);
+			}
+			if (s_Runtime != null && key != null && s_Runtime.TryGetEntry(key, out _))
+			{
+				throw new InvalidOperationException("Not a Resources key: " + key + ". Use LoadAsync to load it from the bundles.");
+			}
+			throw ResourcesOnlyKeyNotFound(key);
+		}
+
+		static async ValueTask<AssetLoadResult<T>> AsLoadResult<T>(ValueTask<T> loading) where T : Object
+		{
+			return new AssetLoadResult<T>(true, await loading);
+		}
+
 		static ValueTask<AssetLoadResult<T>> TryCacheLoad<T>(string key, object owner, AssetLoadOptions options) where T : Object
 		{
 			RequireOwner(owner);
+			if (TryGetResource(key, out var resource))
+			{
+				return AsLoadResult(LoadResource<T>(key, resource, owner, options.Cancellation));
+			}
+			if (ResourcesOnly)
+			{
+				return new ValueTask<AssetLoadResult<T>>(Task.FromException<AssetLoadResult<T>>(ResourcesOnlyKeyNotFound(key)));
+			}
 			var runtime = Runtime;
 			if (!runtime.TryGetEntry(key, out var entry))
 			{
@@ -938,6 +1171,48 @@ namespace Assetchel
 			if (keys == null)
 			{
 				throw new ArgumentNullException(nameof(keys));
+			}
+			if (s_Resources != null && s_Resources.Count > 0)
+			{
+				foreach (var key in keys)
+				{
+					if (TryGetResource(key, out _))
+					{
+						return PreloadWithResources(keys, owner, options);
+					}
+				}
+			}
+			return PreloadBundles(keys, owner, options);
+		}
+
+		/// <summary>Resources のものは数えないので、先に読み終えておけば、後でバンドルが失敗しても戻すものは無い。</summary>
+		static async ValueTask PreloadWithResources(IReadOnlyList<string> keys, object owner, AssetLoadOptions options)
+		{
+			var loads = new List<Task>();
+			var bundleKeys = new List<string>();
+			foreach (var key in keys)
+			{
+				if (TryGetResource(key, out var resource))
+				{
+					loads.Add(LoadResource<Object>(key, resource, owner, options.Cancellation).AsTask());
+				}
+				else
+				{
+					bundleKeys.Add(key);
+				}
+			}
+			await Task.WhenAll(loads);
+			if (bundleKeys.Count > 0)
+			{
+				await PreloadBundles(bundleKeys, owner, options);
+			}
+		}
+
+		static ValueTask PreloadBundles(IReadOnlyList<string> keys, object owner, AssetLoadOptions options)
+		{
+			if (ResourcesOnly && keys.Count > 0)
+			{
+				return new ValueTask(Task.FromException(ResourcesOnlyKeyNotFound(keys[0])));
 			}
 			var runtime = Runtime;
 			// 呼び出しの中で利用側に戻らないので、一覧は使い回す
@@ -1077,6 +1352,14 @@ namespace Assetchel
 
 		static async ValueTask<Scene> LoadScene(string key, LoadSceneMode mode, AssetLoadOptions options)
 		{
+			if (s_Resources != null && s_Resources.Contains(key))
+			{
+				throw new InvalidOperationException("Not a scene: " + key);
+			}
+			if (ResourcesOnly)
+			{
+				throw ResourcesOnlyKeyNotFound(key);
+			}
 			var runtime = Runtime;
 			if (!runtime.TryGetEntry(key, out var entry))
 			{
@@ -1183,6 +1466,10 @@ namespace Assetchel
 		static async ValueTask<RawState> PrepareRaw(string key, object owner, AssetLoadOptions options)
 		{
 			RequireOwner(owner);
+			if (ResourcesOnly)
+			{
+				throw ResourcesOnlyKeyNotFound(key);
+			}
 			var runtime = Runtime;
 			if (!runtime.TryGetRaw(key, out var raw))
 			{

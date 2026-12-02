@@ -46,7 +46,7 @@ namespace Assetchel.Editor
 			}
 			var index = new AssetchelEditorIndex(built);
 			var plan = AssetchelBuildPlan.CreateExplicit(settings, null);
-			foreach (var asset in plan.Explicit.Where(a => a.Key != null))
+			foreach (var asset in plan.Explicit.Concat(plan.Resources).Where(a => a.Key != null))
 			{
 				if (!index.m_ProjectByKey.TryGetValue(asset.Key, out var list))
 				{
@@ -63,6 +63,12 @@ namespace Assetchel.Editor
 			asset = null;
 			return m_ProjectByKey.TryGetValue(key, out var candidates)
 				&& (asset = CatalogRegistry.Select(candidates, variants, a => a.Variants)) != null;
+		}
+
+		/// <summary>プロジェクトの規則で、Resources から読むキーか。読み分けのどれか 1 つでも Resources なら true。</summary>
+		public bool IsResources(string key)
+		{
+			return !string.IsNullOrEmpty(key) && m_ProjectByKey.TryGetValue(key, out var assets) && assets.Any(a => a.ResourcePath != null);
 		}
 
 		public bool TryGetKey(string guid, out string key)
@@ -126,7 +132,7 @@ namespace Assetchel.Editor
 				{
 					Key = asset.Key,
 					Guid = pair.Key,
-					Package = asset.Rule.Data.Package,
+					Package = asset.ResourcePath != null ? AssetchelBuildPlan.ResourcesPackage : asset.Rule.Data.Package,
 					Variants = asset.Variants,
 					ProjectPath = asset.Path,
 					Type = type,

@@ -12,6 +12,7 @@ AssetBundleをフォルダーごとの規則に従ってビルドし、キーを
 - 手元に無いファイルは、読み込みの途中でダウンロードします。一括ダウンロード、優先度、再試行、エラー時の問い合わせに対応しています。
 - 更新の有無はバージョンファイル1つで確認し、変わったバンドルだけを取得し直します。出力は1つのフォルダーで、世代を重ねて残し、古い世代や不具合のある世代を消せます。
 - 暗号化（AES-CTRの実装を同梱）と、Unityのアセットではない生データの読み込みに対応しています。
+- 起動直後の画面など、バンドルを用意する前に使うものは、同じキーと`AssetRef`のままResourcesから読み込めます。Resourcesだけで作ることもできます。
 - Editorでは、プロジェクトのアセットをAssetDatabaseから読み込むか、ビルドしたバンドルから読み込むかを選べます。
 
 ## 導入
@@ -84,6 +85,7 @@ public sealed class Title : MonoBehaviour
 | [読み込み](Documentation~/loading.md) | 初期化と調整値、アセット・インスタンス・シーン・生データの読み込み、所有者と解放、`AssetRef`、バリアントの切り替え、終了、`AssetGraph` |
 | [ダウンロード](Documentation~/download.md) | 取得元、事前ダウンロード、優先度と同時実行数、再試行、エラー、照合、ヘッダーと証明書、空き容量 |
 | [パッケージと更新](Documentation~/packages-and-updates.md) | パッケージの追加と削除、更新の確認と適用、キャッシュの削除、アプリのバージョンが変わったときの扱い |
+| [Resources](Documentation~/resources.md) | Resourcesから読む規則、リソースの一覧、`InitializeResources`、`LoadResource`、バンドルとの違い |
 | [暗号化](Documentation~/encryption.md) | `IAssetchelCrypto`、`AesCtrCrypto`、鍵の扱い |
 | [Editor](Documentation~/editor.md) | Editorでの読み込み方法、ユーザーごとの設定、`AssetchelEditor`、`AssetRef`のインスペクター |
 | [ログ](Documentation~/logging.md) | シンボル、ログレベル、出力先 |

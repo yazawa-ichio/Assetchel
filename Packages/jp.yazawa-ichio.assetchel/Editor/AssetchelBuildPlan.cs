@@ -25,6 +25,9 @@ namespace Assetchel.Editor
 		public string Bundle;
 		public string Key;
 		public string[] Variants = Array.Empty<string>();
+
+		/// <summary>Resources から読むものなら、Resources からのパス（拡張子なし）。バンドルに入れるものなら null。</summary>
+		public string ResourcePath;
 	}
 
 	internal sealed class PlannedBundle
@@ -71,15 +74,31 @@ namespace Assetchel.Editor
 		public const string ShaderBundleName = "shaders";
 		public const string SettingsOrigin = "Settings";
 
+		/// <summary>キーの検査と一覧で、Resources から読むものを示すパッケージの名前。実際のパッケージではない。</summary>
+		public const string ResourcesPackage = "(resources)";
+
 		public readonly Dictionary<string, PlannedBundle> Bundles = new Dictionary<string, PlannedBundle>(StringComparer.Ordinal);
 		public readonly List<PlannedAsset> Explicit = new List<PlannedAsset>();
 		public readonly Dictionary<string, string> Dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
 		public readonly List<RuleSource> Rules = new List<RuleSource>();
 
+		/// <summary>Resources の規則が当たったアセット。バンドルには入れない。</summary>
+		public readonly List<PlannedAsset> Resources = new List<PlannedAsset>();
+
+		/// <summary>ビルドは止めないが、知らせること（Player とバンドルに同じアセットが入るなど）。</summary>
+		public readonly List<string> Warnings = new List<string>();
+
 		public static AssetchelBuildPlan Create(AssetchelSettings settings, string set)
 		{
 			var plan = CreateExplicit(settings, set);
 			var explicitPaths = new HashSet<string>(plan.Explicit.Select(a => a.Path), StringComparer.Ordinal);
+			var warned = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var asset in plan.Explicit.Where(a => IsInResources(a.Path)))
+			{
+				warned.Add(asset.Path);
+				plan.Warnings.Add($"{asset.Path} is in a Resources folder and is also put in the bundle {asset.Bundle}. "
+					+ "The player and the bundle each get a copy. Use a Resources rule, or move it out of the Resources folder.");
+			}
 
 			var shaders = new List<string>();
 			foreach (var bundle in plan.Bundles.Values.Where(b => b.Explicit).ToArray())
@@ -93,6 +112,12 @@ namespace Assetchel.Editor
 					if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
 					{
 						continue;
+					}
+					// バンドルは Player の中のアセットを参照できないので、依存として入れるしかない
+					if (IsInResources(path) && warned.Add(path))
+					{
+						plan.Warnings.Add($"{path} is in a Resources folder and is used by the bundle {bundle.Name}. "
+							+ "It is also put in a bundle, so the player and the bundle each get a copy.");
 					}
 					var type = AssetDatabase.GetMainAssetTypeAtPath(path);
 					if (settings.ShaderBundle && type == typeof(Shader))
@@ -131,7 +156,65 @@ namespace Assetchel.Editor
 				plan.GetOrAdd(name, name).Assets.Add(path);
 				plan.Dependencies[path] = name;
 			}
+
+			// Player に入るものは、バンドルのアセットを参照すると Player の側にも複製される
+			var bundleOf = plan.Explicit.ToDictionary(a => a.Path, a => a.Bundle, StringComparer.Ordinal);
+			foreach (var asset in plan.Resources)
+			{
+				foreach (var path in AssetDatabase.GetDependencies(asset.Path, true))
+				{
+					if (!bundleOf.TryGetValue(path, out var bundle) && !plan.Dependencies.TryGetValue(path, out bundle))
+					{
+						continue;
+					}
+					if (path != asset.Path && bundle != null && warned.Add(path))
+					{
+						plan.Warnings.Add($"{path} is used by the Resources asset {asset.Path} and is also in the bundle {bundle}. "
+							+ "The player and the bundle each get a copy.");
+					}
+				}
+			}
 			return plan;
+		}
+
+		/// <summary>
+		/// <c>Resources</c> フォルダーより下か。Editor フォルダーの下のものは Player に入らないので除く。
+		/// </summary>
+		internal static bool IsInResources(string path)
+		{
+			return (TryResourcePath(path, out _, out var nested) || nested) && !path.Contains("/Editor/");
+		}
+
+		/// <summary>
+		/// アセットのパスから、Resources からのパス（拡張子なし）を求める。<c>Resources</c> フォルダーが入れ子なら
+		/// <paramref name="nested"/> を true にして false を返す（どちらのパスで読めるかを決められないため）。
+		/// </summary>
+		internal static bool TryResourcePath(string path, out string resourcePath, out bool nested)
+		{
+			resourcePath = null;
+			nested = false;
+			var segments = path.Split('/');
+			var found = -1;
+			for (var i = 0; i < segments.Length - 1; i++)
+			{
+				if (segments[i] == "Resources")
+				{
+					if (found >= 0)
+					{
+						nested = true;
+						return false;
+					}
+					found = i;
+				}
+			}
+			if (found < 0)
+			{
+				return false;
+			}
+			var relative = string.Join("/", segments, found + 1, segments.Length - found - 1);
+			var extension = Path.GetExtension(relative);
+			resourcePath = extension.Length > 0 ? relative.Substring(0, relative.Length - extension.Length) : relative;
+			return true;
 		}
 
 		static readonly Regex s_ShaderReference = new Regex(
@@ -214,6 +297,10 @@ namespace Assetchel.Editor
 			var patterns = new Dictionary<RuleSource, Regex>();
 			foreach (var rule in rules.Values.OrderBy(r => r.Folder, StringComparer.Ordinal))
 			{
+				if (rule.Data.Storage == AssetchelStorage.Resources)
+				{
+					CheckResourcesRule(rule);
+				}
 				foreach (var guid in AssetDatabase.FindAssets("", new[] { rule.Folder }))
 				{
 					var path = AssetDatabase.GUIDToAssetPath(guid);
@@ -229,6 +316,11 @@ namespace Assetchel.Editor
 					if (set != null && rule.Data.BuildSets.Length > 0 && Array.IndexOf(rule.Data.BuildSets, set) < 0)
 					{
 						explicitPaths.Remove(path);
+						continue;
+					}
+					if (rule.Data.Storage == AssetchelStorage.Resources)
+					{
+						plan.Resources.Add(PlanResource(settings, rule, path));
 						continue;
 					}
 					var isScene = path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase);
@@ -252,19 +344,116 @@ namespace Assetchel.Editor
 				}
 			}
 
+			if (plan.Resources.Count > 0)
+			{
+				CheckResourcePaths(plan.Resources);
+			}
+			// Resources から読むものは、どのセットで焼いた目録と一緒に使われても重ならないよう、全部のセットに含める
 			if (set != null)
 			{
-				CheckKeys(KeyedItems(plan.Explicit), set);
+				CheckKeys(KeyedItems(plan.Explicit.Concat(plan.Resources)), set);
 			}
 			else
 			{
 				// 焼くのはセットごとなので、セットで分けた同じキーは重複にしない
 				foreach (var each in SetsOf(settings, plan.Rules))
 				{
-					CheckKeys(KeyedItems(plan.Explicit.Where(a => InSet(a.Rule.Data.BuildSets, each))), each);
+					CheckKeys(KeyedItems(plan.Explicit.Where(a => InSet(a.Rule.Data.BuildSets, each)).Concat(plan.Resources)), each);
 				}
 			}
 			return plan;
+		}
+
+		/// <summary>まとめ方・ビルドセット・パッケージ・暗号化は Resources では意味を持たないので、既定のままにさせる。</summary>
+		static void CheckResourcesRule(RuleSource rule)
+		{
+			var data = rule.Data;
+			var problems = new List<string>();
+			if (data.Grouping != AssetchelGrouping.Folder)
+			{
+				problems.Add("Grouping must be Folder");
+			}
+			if (data.BuildSets != null && data.BuildSets.Length > 0)
+			{
+				problems.Add("BuildSets must be empty (Resources are in every player)");
+			}
+			if (!string.IsNullOrEmpty(data.Package) && data.Package != "base")
+			{
+				problems.Add("Package must be base");
+			}
+			if (data.Encryption != AssetchelEncryption.Default)
+			{
+				problems.Add("Encryption must be Default");
+			}
+			if (data.Key == AssetchelKeyMode.None)
+			{
+				problems.Add("Key must not be None (Resources assets are loaded only by key)");
+			}
+			if (problems.Count > 0)
+			{
+				throw new InvalidOperationException(
+					$"Invalid Resources rule for {rule.Folder} ({rule.Origin}): {string.Join(", ", problems)}");
+			}
+		}
+
+		static PlannedAsset PlanResource(AssetchelSettings settings, RuleSource rule, string path)
+		{
+			if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+			{
+				throw new InvalidOperationException($"Scenes cannot be loaded from Resources: {path} (rule {rule.Folder}, {rule.Origin})");
+			}
+			if (!TryResourcePath(path, out var resourcePath, out var nested))
+			{
+				throw new InvalidOperationException(nested
+					? $"Nested Resources folders are not supported: {path} (rule {rule.Folder}, {rule.Origin})"
+					: $"Not in a Resources folder: {path} (rule {rule.Folder}, {rule.Origin}). A Resources rule applies only to assets in Resources folders.");
+			}
+			var asset = new PlannedAsset { Path = path, Rule = rule, ResourcePath = resourcePath };
+			MakeKey(settings, rule, path, asset);
+			return asset;
+		}
+
+		/// <summary>
+		/// Resources は全部の <c>Resources</c> フォルダーが 1 つの名前空間になり、拡張子も付かない。同じパスで同じ型のものがあると、
+		/// どちらが読まれるか決まらないので止める。
+		/// </summary>
+		static void CheckResourcePaths(List<PlannedAsset> resources)
+		{
+			var byPath = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+			foreach (var path in AssetDatabase.GetAllAssetPaths())
+			{
+				// 全部のアセットを見るので、Resources の下に無いものは分けずに飛ばす
+				if (!path.Contains("/Resources/") || path.Contains("/Editor/") || path.StartsWith(AssetchelResourcesList.Folder + "/", StringComparison.Ordinal)
+					|| !TryResourcePath(path, out var resourcePath, out _))
+				{
+					continue;
+				}
+				if (!byPath.TryGetValue(resourcePath, out var list))
+				{
+					byPath[resourcePath] = list = new List<string>();
+				}
+				list.Add(path);
+			}
+			// 実行時は、このパスにあるものを一覧として読む
+			foreach (var pair in byPath)
+			{
+				if (string.Equals(pair.Key, ResourceRegistry.ListPath, StringComparison.OrdinalIgnoreCase))
+				{
+					throw new InvalidOperationException($"The Resources path '{pair.Key}' is reserved by Assetchel: {pair.Value[0]}");
+				}
+			}
+			foreach (var asset in resources)
+			{
+				var type = AssetDatabase.GetMainAssetTypeAtPath(asset.Path);
+				foreach (var other in byPath[asset.ResourcePath])
+				{
+					if (other != asset.Path && !AssetDatabase.IsValidFolder(other) && AssetDatabase.GetMainAssetTypeAtPath(other) == type)
+					{
+						throw new InvalidOperationException(
+							$"Resources path conflict: {asset.Path} and {other} are both '{asset.ResourcePath}' ({type?.Name}). Rename or move one of them.");
+					}
+				}
+			}
 		}
 
 		/// <summary>どのセットも無ければ null を 1 つ返す（全部を 1 つとして見る）。</summary>
@@ -285,7 +474,8 @@ namespace Assetchel.Editor
 
 		internal static IEnumerable<KeyedItem> KeyedItems(IEnumerable<PlannedAsset> assets)
 		{
-			return assets.Where(a => a.Key != null).Select(a => new KeyedItem(a.Rule.Data.Package, a.Key, a.Variants, a.Path, false));
+			return assets.Where(a => a.Key != null)
+				.Select(a => new KeyedItem(a.ResourcePath != null ? ResourcesPackage : a.Rule.Data.Package, a.Key, a.Variants, a.Path, false));
 		}
 
 		/// <summary>
@@ -356,6 +546,12 @@ namespace Assetchel.Editor
 					+ "Names keep only lowercase letters and digits, so rename one of them.");
 			}
 			return bundle;
+		}
+
+		/// <summary>アセットを探さずに、Resources の規則があるかだけを見る。</summary>
+		internal static bool HasResourcesRules(AssetchelSettings settings)
+		{
+			return CollectRules(settings).Values.Any(r => r.Data.Storage == AssetchelStorage.Resources);
 		}
 
 		static Dictionary<string, RuleSource> CollectRules(AssetchelSettings settings)

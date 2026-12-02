@@ -161,8 +161,12 @@ namespace Assetchel.Editor
 				throw new InvalidOperationException("No assets in the set: " + set);
 			}
 			var plannedRaws = PlanRaws(settings, set, packages);
-			AssetchelBuildPlan.CheckKeys(AssetchelBuildPlan.KeyedItems(plan.Explicit)
+			AssetchelBuildPlan.CheckKeys(AssetchelBuildPlan.KeyedItems(plan.Explicit.Concat(plan.Resources))
 				.Concat(plannedRaws.Select(r => new KeyedItem(r.Package, r.Key, r.Variants, r.Path, true))), set);
+			foreach (var warning in plan.Warnings)
+			{
+				Debug.LogWarning("Assetchel: " + warning);
+			}
 			var output = ResolveOutput(settings, set, target, options);
 			var historyCount = Math.Max(0, options?.HistoryCount ?? settings.HistoryCount);
 
@@ -626,6 +630,12 @@ namespace Assetchel.Editor
 			{
 				text.Append(pair.Key).Append("\t(dependency)\t").Append(pair.Value).Append('\t')
 					.Append(plan.Bundles[pair.Value].Package).Append('\t').Append('\n');
+			}
+			foreach (var asset in plan.Resources.OrderBy(a => a.Path, StringComparer.Ordinal))
+			{
+				text.Append(asset.Path).Append('\t').Append(asset.Rule.Folder).Append('\t').Append('\t')
+					.Append(AssetchelBuildPlan.ResourcesPackage).Append('\t').Append(asset.Key ?? "")
+					.Append(asset.Variants.Length > 0 ? " [" + string.Join(",", asset.Variants) + "]" : "").Append('\n');
 			}
 			File.WriteAllText(Path.Combine(output, LayoutFileName), text.ToString(), new UTF8Encoding(false));
 		}

@@ -30,6 +30,7 @@ public sealed class Boot : MonoBehaviour
 - 引数の`CancellationToken`は、取得元からの目録のダウンロードを取り消します。取り消した場合、初期化は行われません。
 - `Initialize(setup)`は、同期で初期化するメソッドです。手元（`CacheRoot`または`BuiltinRoot`）に目録が必要です。Editorのツールなど、完了を待てない場面で使います。WebGLでは、URLの同梱フォルダーを同期で読めないため、`NotSupportedException`になります。
 - `IsInitialized`で、初期化済みかどうかを確認できます。初期化前に読み込みなどを呼び出すと、`InvalidOperationException`になります。
+- `InitializeAsync`と`Initialize`は、最初に`InitializeResources`も呼び出します。Resourcesから読むキーは、バンドルの初期化に失敗しても、`Shutdown`の後でも読み込めます（[Resources](resources.md)）。
 
 ### AssetchelSetup
 
@@ -109,6 +110,7 @@ var clip = await AssetLoader.LoadAsync<AudioClip>("tone", gameObject, new AssetL
 - 同じキーと型の読み込みが進行中であれば、それに合流します。同じバンドルを二重にダウンロードしたり、開いたりすることはありません。
 - キーが目録に無い場合は`AssetKeyNotFoundException`、そのキーに`T`型のアセットが無い場合は`InvalidOperationException`で失敗します。
 - 所有者が`null`、破棄済み、`Dispose`済みの場合は、呼び出した時点で例外になります。
+- Resourcesから読むキーは、参照カウントの対象にしないなど、扱いが異なります（[Resources](resources.md#読み込み)）。
 - Editorでは、プロジェクトにあるアセットをAssetDatabaseから読み込むことがあります。その場合は完了済みの`ValueTask`を返し、参照カウントの対象にしません（[Editor](editor.md)）。
 
 `PreloadAsync`は型を指定せず、各キーの主アセットを読み込みます。1つでも失敗すると全体を失敗とし、読み込めた分も解放します。読み込みが終わった後の`LoadAsync(key, owner)`は、すぐに完了します。主アセットと異なる型のアセットは、後から`LoadAsync<T>`を呼ぶと、開いているバンドルから読み込みます。
@@ -248,7 +250,7 @@ public sealed class Enemy : MonoBehaviour
 AssetLoader.SetVariant("locale", "ja");
 ```
 
-以降の読み込みに反映されます。読み込み済みのアセットは差し替えません。`null`を渡すと、指定を解除します。バリアントは初期化ごとに保持されるため、`Shutdown`の後で初期化し直した場合は、設定し直してください。選び方は[目録の形式](catalog-format.md#バリアントの選び方)を参照してください。
+以降の読み込みに反映されます。読み込み済みのアセットは差し替えません。`null`を渡すと、指定を解除します。バリアントは初期化の前でも設定でき、`Shutdown`しても残ります（Resourcesから読むものにも使うため）。EditorのPlayモードを終了すると、指定は消えます。選び方は[目録の形式](catalog-format.md#バリアントの選び方)を参照してください。
 
 ## 終了
 

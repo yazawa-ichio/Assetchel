@@ -77,6 +77,21 @@ namespace Assetchel.Editor
 					Key = "",
 				});
 			}
+			foreach (var asset in plan.Resources.OrderBy(a => a.Path, StringComparer.Ordinal))
+			{
+				rows.Add(new Row
+				{
+					Asset = asset.Path,
+					Rule = asset.Rule.Folder + (asset.Rule.Origin == AssetchelBuildPlan.SettingsOrigin ? "" : " (rule asset)"),
+					Bundle = "",
+					Package = AssetchelBuildPlan.ResourcesPackage,
+					Key = asset.Key == null ? "" : asset.Key + (asset.Variants.Length > 0 ? " [" + string.Join(",", asset.Variants) + "]" : ""),
+				});
+			}
+			if (plan.Warnings.Count > 0)
+			{
+				problem = string.Join("\n", (problem == null ? Array.Empty<string>() : new[] { problem }).Concat(plan.Warnings));
+			}
 			return rows;
 		}
 

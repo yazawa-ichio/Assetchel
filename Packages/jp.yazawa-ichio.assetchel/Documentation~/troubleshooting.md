@@ -22,6 +22,12 @@
 | `Custom key rule type not found` | 規則の`CustomKeyRule`。生データの規則で使えるのは`FileName`か`RelativePath`だけです |
 | `Raw data folder not found` | 生データの`Folder`（プロジェクト直下からの相対パス） |
 | `Raw data needs a key` | 生データの規則の`Key`を`FileName`か`RelativePath`にしてください |
+| `Invalid Resources rule` | Resourcesの規則では、`Grouping`・`BuildSets`・`Package`・`Encryption`を既定のままにし、`Key`を`None`以外にしてください（[Resources](resources.md#規則)） |
+| `Not in a Resources folder` / `Nested Resources folders are not supported` | Resourcesの規則が当たるアセットは、入れ子になっていない`Resources`フォルダーの中に置いてください |
+| `Resources path conflict` | ほかの`Resources`フォルダーに、Resourcesからのパスと型が同じアセットがあります。どちらかの名前か場所を変えてください |
+| `Assetchel: cannot make the Resources list`（Playerのビルド） | 示された規則の誤り。Resourcesの規則の検査と同じです |
+| `is in a Resources folder` / `is used by the Resources asset` の警告が出る | 同じアセットがPlayerとバンドルの両方に入ります。規則か、アセットの置き場所を見直してください（[Resources](resources.md#playerとバンドルの両方に入るもの)） |
+| `Assets/AssetchelGenerated`が残っている | Playerのビルドが途中で止まりました。次のビルドの前か、Editorの起動時に消えます |
 | 出力先に置けずに失敗する | ほかのプロセス（エクスプローラー、ローカルのサーバーなど）が、書き換える`.version`などのファイルを開いていないか。約3秒待ってもファイルが閉じられなければ失敗します。Editorが開いたバンドルは、ビルドが閉じます。失敗しても、出力先は変わりません |
 | `retrying in ... ms` の警告が出る | ほかのプロセスがファイルを一時的に開いていたため、待ってやり直しています。最後に成功していれば、出力に問題はありません |
 | `cannot delete` の警告が出る | 古い世代のファイルか、作業用のフォルダーを、ほかのプロセスが開いていたため消せませんでした。出力には影響しません。古い世代のファイルは記録から外れるため、自動では消えません。必要に応じて手で消してください |
@@ -42,6 +48,8 @@
 | `Dependency package is not added` | 依存するパッケージを先に追加してください |
 | `Dependency package version mismatch` | 依存するパッケージと依存先のパッケージが、別の版からビルドされています。手元の目録が古い場合は、取得元から目録をダウンロードし直して追加します。`RemoteBaseUrl`が無い場合は、同梱した目録の版をそろえてください |
 | `Key conflicts with another package` / `Bundle name conflicts with another package` | 別々にビルドしたパッケージを混ぜていないか。全パッケージは1回でビルドします |
+| `Key conflicts with a Resources key` | 目録に、Resourcesから読むキーと同じキーがあります。今の規則でビルドし直したか。Editorでは規則からResourcesのキーを求めるため、規則を変えた後はビルドし直してください |
+| `Assetchel Resources are not initialized` | `InitializeResources`か`InitializeAsync`を先に呼び出してください |
 
 ## 読み込み
 
@@ -61,6 +69,9 @@
 | Editorで`LeaseCount`が増えない | AssetDatabaseから読み込んだものは、参照カウントの対象になりません |
 | Playモードで修正したアセットが反映されない | **Preferences > Assetchel**の**Play Mode Uses AssetDatabase**がOFFになっていないか、パッケージが`ReadsBuiltInEditor`になっていないか。その場合はビルドし直してください |
 | `Scenes can be loaded only in Play mode` / `Not a scene` | Playモード中か、キーがシーンのものか |
+| `AssetchelResourceMissingException` | Resourcesの一覧にあるキーを読み込めませんでした。`LoadAsync<T>`の型と、アセットの型。Playerであれば、ビルドの後にアセットを移動・削除していないか |
+| `Not a Resources key` | `LoadResource`にバンドルのキーを渡しています。`LoadAsync`を使ってください |
+| Resourcesのキーだけを初期化した状態で`AssetKeyNotFoundException`になる | バンドルのキーは、`InitializeAsync`の後でなければ読めません |
 
 ## ダウンロード
 

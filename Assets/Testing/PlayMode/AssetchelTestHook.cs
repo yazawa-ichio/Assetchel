@@ -33,8 +33,10 @@ namespace Assetchel.Tests
 #endif
 		}
 
+		/// <summary>差し替えを戻す。読み分けと Resources の表は終了しても残るので、ここで捨てる。</summary>
 		public static void Restore()
 		{
+			AssetLoader.ResetResources();
 #if UNITY_EDITOR
 			if (s_Replaced)
 			{

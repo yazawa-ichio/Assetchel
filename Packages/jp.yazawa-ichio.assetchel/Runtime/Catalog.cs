@@ -216,6 +216,17 @@ namespace Assetchel
 		public IReadOnlyList<BundleInfo> Bundles => m_Bundles;
 		public IEnumerable<PackageInfo> Packages => m_Packages.Values;
 
+		/// <summary>目録が使えないキー（Resources から読むもの）。null なら無し。</summary>
+		public ResourceRegistry Reserved { get; set; }
+
+		void RequireNotReserved(string key)
+		{
+			if (Reserved != null && Reserved.Contains(key))
+			{
+				throw new InvalidOperationException($"Key conflicts with a Resources key: {key}");
+			}
+		}
+
 		public bool TryGetPackage(string name, out PackageInfo package)
 		{
 			return m_Packages.TryGetValue(name, out package);
@@ -427,6 +438,7 @@ namespace Assetchel
 				{
 					throw new InvalidOperationException($"Key conflicts with another package: {key}");
 				}
+				RequireNotReserved(key);
 			}
 
 			// 検査は全部済んでいるので、ここから先で失敗して表に残骸を残すことはない
@@ -526,6 +538,7 @@ namespace Assetchel
 					{
 						throw new InvalidOperationException($"Key conflicts with another package: {key}");
 					}
+					RequireNotReserved(key);
 				}
 			}
 		}

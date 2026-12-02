@@ -82,7 +82,8 @@ namespace Assetchel.Editor
 
 		static Object Load(string key, Type type)
 		{
-			if (Index.TryGetProject(key, s_Variants, out var asset) && !UsesBuilt(asset.Rule.Data.Package))
+			// Resources から読むものは焼いたものに無いので、パッケージの指定にかかわらずプロジェクトから読む
+			if (Index.TryGetProject(key, s_Variants, out var asset) && (asset.ResourcePath != null || !UsesBuilt(asset.Rule.Data.Package)))
 			{
 				return AssetDatabase.LoadAssetAtPath(asset.Path, type)
 					?? throw new InvalidOperationException($"Type mismatch ({type.Name}): {asset.Path}");
@@ -162,6 +163,7 @@ namespace Assetchel.Editor
 		{
 			s_Index = null;
 			s_IndexError = null;
+			AssetchelResourcesList.Invalidate();
 		}
 
 		static void RequireEditMode()

@@ -41,11 +41,14 @@ namespace Assetchel.Testing.Editor
 		public const string ScenePath = ScenesFolder + "/AssetchelTest.unity";
 		public const string GraphFolder = Root + "/Graph";
 
+		/// <summary>Resources から読む規則を置くフォルダ。中の Resources フォルダに素材を置く。</summary>
+		public const string BootFolder = Root + "/Boot";
+
 		/// <summary>生データの置き場（プロジェクト直下からの相対）。</summary>
 		public const string RawFolder = "RawContent";
 
 		/// <summary>作るものを変えたら上げる。違えば作り直す。</summary>
-		const int Version = 1;
+		const int Version = 2;
 
 		static string VersionPath => Root + "/fixture.version";
 
@@ -71,6 +74,7 @@ namespace Assetchel.Testing.Editor
 			CreateLocalizedTexts();
 			CreateScene();
 			CreateGraphSamples();
+			CreateBootResources();
 			CreateSettings();
 			AssetDatabase.SaveAssets();
 			File.WriteAllText(VersionPath, Version.ToString(CultureInfo.InvariantCulture));
@@ -431,6 +435,28 @@ namespace Assetchel.Testing.Editor
 			AssetDatabase.CreateAsset(rule, LocalizedFolder + "/AssetchelPackRule.asset");
 		}
 
+		/// <summary>
+		/// Resources から読むもの。起動直後に出す画面を想定して、テクスチャ、プレハブ、言語で読み分けるテキストを置く。
+		/// バンドルのアセットには依存させない（依存させると Player とバンドルの両方に入る）。
+		/// </summary>
+		static void CreateBootResources()
+		{
+			WriteBytes(BootFolder + "/Resources/boot_logo.png", Png((x, y) => new Color(0.1f, 0.4f, 0.9f)));
+			WriteText(BootFolder + "/Resources/ja/boot_message.txt", "起動できませんでした");
+			WriteText(BootFolder + "/Resources/en/boot_message.txt", "Failed to start");
+			AssetDatabase.Refresh();
+			var root = new GameObject("BootDialog");
+			try
+			{
+				new GameObject("Body").transform.SetParent(root.transform, false);
+				PrefabUtility.SaveAsPrefabAsset(root, BootFolder + "/Resources/BootDialog.prefab");
+			}
+			finally
+			{
+				Object.DestroyImmediate(root);
+			}
+		}
+
 		static void CreateScene()
 		{
 			Directory.CreateDirectory(ScenesFolder);
@@ -522,6 +548,7 @@ namespace Assetchel.Testing.Editor
 				Rule(EffectsFolder, AssetchelGrouping.Asset, AssetchelKeyMode.RelativePath, package: "dlc_fx"),
 				Rule(ScenesFolder, AssetchelGrouping.Asset, AssetchelKeyMode.FileName),
 				Rule(GraphFolder, AssetchelGrouping.Asset, AssetchelKeyMode.FileName),
+				Rule(BootFolder, AssetchelGrouping.Folder, AssetchelKeyMode.FileName, storage: AssetchelStorage.Resources),
 			};
 			EditorUtility.SetDirty(settings);
 		}
@@ -533,7 +560,8 @@ namespace Assetchel.Testing.Editor
 			string[] patterns = null,
 			string[] sets = null,
 			string package = "base",
-			AssetchelEncryption encryption = AssetchelEncryption.Default)
+			AssetchelEncryption encryption = AssetchelEncryption.Default,
+			AssetchelStorage storage = AssetchelStorage.Bundle)
 		{
 			var asset = AssetDatabase.LoadAssetAtPath<DefaultAsset>(folder)
 				?? throw new InvalidOperationException("No folder: " + folder);
@@ -548,6 +576,7 @@ namespace Assetchel.Testing.Editor
 					BuildSets = sets ?? Array.Empty<string>(),
 					Package = package,
 					Encryption = encryption,
+					Storage = storage,
 				},
 			};
 		}

@@ -42,6 +42,10 @@ Assets/InitTestScene*.unity.meta
 /RawContent/
 /TestResults/
 
+# Player のビルドの間だけ作られる Resources の一覧
+/Assets/AssetchelGenerated/
+/Assets/AssetchelGenerated.meta
+
 # OS
 .DS_Store
 Thumbs.db

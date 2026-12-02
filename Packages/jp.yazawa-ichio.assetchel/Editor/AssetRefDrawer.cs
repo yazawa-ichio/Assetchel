@@ -22,12 +22,16 @@ namespace Assetchel.Editor
 			NotEntry,
 			StaleKey,
 			MissingKey,
+			NotResources,
 		}
+
+		/// <summary>フィールドに <see cref="AssetchelResourcesAttribute"/> が付いているか。</summary>
+		bool ResourcesOnly => fieldInfo != null && fieldInfo.IsDefined(typeof(AssetchelResourcesAttribute), true);
 
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
 		{
 			var line = EditorGUIUtility.singleLineHeight;
-			return Check(property, out _) != Problem.None ? line * 2 + EditorGUIUtility.standardVerticalSpacing : line;
+			return Check(property, ResourcesOnly, out _) != Problem.None ? line * 2 + EditorGUIUtility.standardVerticalSpacing : line;
 		}
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
@@ -76,7 +80,7 @@ namespace Assetchel.Editor
 				ShowDropdown(button, keyProperty, guidProperty, type, index, error);
 			}
 
-			var problem = Check(property, out var message);
+			var problem = Check(property, ResourcesOnly, out var message);
 			if (problem != Problem.None)
 			{
 				var box = EditorGUI.IndentedRect(new Rect(position.x, line.yMax + EditorGUIUtility.standardVerticalSpacing, position.width, line.height));
@@ -94,7 +98,7 @@ namespace Assetchel.Editor
 			EditorGUI.EndProperty();
 		}
 
-		static Problem Check(SerializedProperty property, out string message)
+		static Problem Check(SerializedProperty property, bool resourcesOnly, out string message)
 		{
 			message = null;
 			// 値が空でも出す。索引が無いと、ドラッグで選んでもキーを書けない
@@ -122,14 +126,25 @@ namespace Assetchel.Editor
 					message = $"The key changed: '{key}' -> '{current}'.";
 					return Problem.StaleKey;
 				}
-				return Problem.None;
+				return CheckResources(index, key, resourcesOnly, out message);
 			}
 			if (!index.HasKey(key))
 			{
 				message = $"Key not found: '{key}'.";
 				return Problem.MissingKey;
 			}
-			return Problem.None;
+			return CheckResources(index, key, resourcesOnly, out message);
+		}
+
+		static Problem CheckResources(AssetchelEditorIndex index, string key, bool resourcesOnly, out string message)
+		{
+			message = null;
+			if (!resourcesOnly || index.IsResources(key))
+			{
+				return Problem.None;
+			}
+			message = "Not a Resources entry. This field is marked [AssetchelResources], so it may be loaded before the bundles are ready.";
+			return Problem.NotResources;
 		}
 
 		Type AssetType()
@@ -220,6 +235,10 @@ namespace Assetchel.Editor
 					if (entry.ProjectPath == null)
 					{
 						text += " (built: " + entry.Package + ")";
+					}
+					else if (entry.Package == AssetchelBuildPlan.ResourcesPackage)
+					{
+						text += " (resources)";
 					}
 					parent.AddChild(new EntryItem(text, entry));
 				}

@@ -100,6 +100,7 @@ namespace Assetchel.Tests
 			AssetchelEditor.Shutdown();
 			AssetchelEditor.SetVariant("locale", null);
 			AssetLoader.Shutdown();
+			AssetLoader.ResetResources();
 			AssetLoader.EditorHook = m_SavedHook;
 		}
 

@@ -17,6 +17,7 @@ Editorの`AssetLoader`は、キーごとに、プロジェクトのアセット�
 - Playモード外でビルドしたバンドルから読み込む場合は、同期で開いて、完了済みの`ValueTask`を返します。ダウンロードはしないため、ファイルが手元に無ければ`AssetNotDownloadedException`になります。開いたバンドルは参照カウントの対象にせず、Editor側でまとめて保持し、スクリプトの再読み込み時、Playモードに入るとき、`Shutdown`のときに閉じます。これらのバンドルは`AssetchelEditor`と共有します。
 - `LoadSceneAsync`は、Playモード中にのみ使えます。AssetDatabaseから読み込む場合は、`EditorSceneManager.LoadSceneAsyncInPlayMode`で読み込みます。
 - 生データはAssetDatabaseを通らず、常にファイルから読み込みます。
+- Resourcesから読むキーは、Editorでも`Resources.Load`で読み込みます。キーは、ビルドした目録ではなく規則から求めるため、ビルドしていなくても読めます（[Resources](resources.md)）。
 
 ### ユーザーごとの設定
 
@@ -97,6 +98,7 @@ var boss = AssetchelEditor.Load<GameObject>("Bosses/Dragon");
 
 - アセットをドラッグすると、規則から求めたキーとGUIDの両方を書き込みます。規則の索引を作れない場合は、キーを求められないため値を変えず、コンソールにエラーを出力します。
 - 右側の**▾**から、公開エントリをキーで検索して選択できます。キーは`/`の区切りで階層表示します。`AssetchelEditor.Initialize`で読み込み元を渡している場合は、その目録の公開エントリも候補に表示し、プロジェクトに無いものは`キー (built: パッケージ)`の形式で表示します。
+- Resourcesから読むものは、候補に`(resources)`と表示します。
 - 候補には、フィールドの型に合うものだけを表示します。`AssetRef<Sprite>`の場合は、Spriteとして取り込んだテクスチャ（主アセットがTexture2Dで、サブアセットにSpriteがあるもの）も表示します。ビルドした目録にしか無いものは型名しか分からないため、Texture2Dのものをすべて表示します。
 
 次の場合は、警告またはエラーを表示します。
@@ -107,6 +109,7 @@ var boss = AssetchelEditor.Load<GameObject>("Bosses/Dragon");
 | Not a public entry | キーを付ける規則が適用されていないアセットが設定されています。実行時には読み込めません |
 | The key changed | 名前の変更や移動によって、キーが変わりました。**Fix**を押すと、GUIDからキーを設定し直します |
 | Key not found | GUIDが無く、そのキーがプロジェクトにも、ビルドした目録にもありません |
+| Not a Resources entry | `[AssetchelResources]`を付けたフィールドに、Resources以外のアセットが設定されています（[Resources](resources.md#assetrefとインスペクター)） |
 
 規則の索引は、プロジェクトのアセットが変わると作り直します。
 

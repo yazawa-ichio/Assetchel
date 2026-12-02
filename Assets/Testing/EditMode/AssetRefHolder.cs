@@ -7,5 +7,8 @@ namespace Assetchel.Tests
 	public sealed class AssetRefHolder : ScriptableObject
 	{
 		public AssetRef<TextAsset> Text;
+
+		[AssetchelResources]
+		public AssetRef<TextAsset> BootText;
 	}
 }
