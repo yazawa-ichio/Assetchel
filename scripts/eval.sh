@@ -12,7 +12,7 @@
 # 前提: このプロジェクトに com.unity.pipeline が入っていて、Editor が開いていること。
 #   unity pipeline install --project-path <このプロジェクト>
 #
-# 1回あたり 0.5 秒ほどかかる。**時間で変化するものの標本取りには使えない。**
+# 1回あたり 1 秒ほどかかる。**時間で変化するものの標本取りには使えない。**
 # 数秒かけて動く値を追うなら、Unity 側に毎フレーム記録して後からまとめて読む。
 #
 # .cs を直した直後は refresh.sh を先に通す。取り込まれていない型は見えない。
@@ -50,8 +50,10 @@ esac
 # まず投げる。事前に検査すると unity の起動が1回増え、1回あたりの所要時間が
 # 4倍以上になる。連続して投げる場面ではそれが実行そのものを上回る。
 # 失敗は速く返る（届かない指定で 0.2 秒ほど）ので、待たされることはない。
+# パイプライン 0.9 からコマンドは「群 名前」で呼ぶ。旧名の eval は CLI が読み替えるが、
+# 次のメジャー版で使えなくなる
 STATUS=0
-unity command eval "$CODE" \
+unity command script eval "$CODE" \
 	--project-path "$PROJECT_WIN" \
 	--timeout "$TIMEOUT" \
 	--no-banner --non-interactive || STATUS=$?

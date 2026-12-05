@@ -22,10 +22,10 @@ Unity **6000.3.20f1**でこのフォルダーを開きます。依存パッケ�
 | `scripts/run.sh` | Editorを一度起動し、引数を持たない静的メソッドを実行します |
 | `scripts/open.sh` | このプロジェクトをEditorで開きます |
 | `scripts/eval.sh` | 起動中のEditorでC#のコードを評価します |
-| `scripts/refresh.sh` | 起動中のEditorに変更を取り込ませ、コンパイルが終わるまで待ちます |
+| `scripts/refresh.sh` | 起動中のEditorに変更を取り込ませ、コンパイルが終わるまで待ち、通ったかどうかを返します |
 | `scripts/format.sh` | `.cs`ファイルを`.editorconfig`の規則に従って整形します |
 
-`test.sh`と`run.sh`はEditorを閉じた状態で、`eval.sh`と`refresh.sh`はEditorを開いた状態で使用してください。
+`test.sh`と`run.sh`はEditorを閉じた状態で、`eval.sh`と`refresh.sh`はEditorを開いた状態で使用してください。`eval.sh`と`refresh.sh`は、プロジェクトに入っている`com.unity.pipeline`（1.0.1）を通してEditorと通信します。
 
 ## テスト
 

@@ -144,25 +144,30 @@ require_editor_open() {
 
 	# ここから先は原因の切り分け。絞り込みが 0 件でも unity status は
 	# 「pipeline を入れろ」と言うので、それだけでは区別が付かない。
-	# 引数なしの結果と突き合わせる
+	# 引数なしの結果と突き合わせる。
+	# 終了コードは CLI の版で変わる（0 件は 1.0 系で 6、1.3.0 で 12）ので見ず、
+	# 返ってきた中身で判断する
 	echo "このプロジェクトの Editor に繋がりません。" >&2
 	echo "  渡した値: $project_win" >&2
 
-	local all all_status count
-	if all="$(unity status --format json --no-banner 2>&1)"; then
-		all_status=0
-	else
-		all_status=$?
-	fi
+	local all count
+	all="$(unity status --format json --no-banner 2>&1)" || true
 	count="$(printf '%s' "$all" | sed -n 's/.*"count": *\([0-9][0-9]*\).*/\1/p' | head -1)"
 
-	if [ "$all_status" -ne 0 ] && [ "$all_status" -ne 6 ]; then
-		echo "  unity status 自体が失敗しました（終了コード $all_status）。" >&2
+	if [ -z "$count" ]; then
+		echo "  unity status 自体が失敗しました（終了コード $filtered_status）。" >&2
 		printf '%s\n' "$all" | sed 's/^/    /' >&2
-	elif [ "${count:-0}" -eq 0 ]; then
+	elif [ "$count" -eq 0 ]; then
 		echo "  Editor が1台も見えていません。" >&2
 		echo "  開いていないか、com.unity.pipeline が入っていません。" >&2
-	elif [ "$filtered_status" -ne 0 ]; then
+	elif printf '%s' "$filtered" | grep -q '"state": *"unreachable"'; then
+		# 見つかってはいるが要求が届かない。パイプライン 0.8 より前は 0.0.0.0 で
+		# 待ち受けるので、別プロジェクトの Editor が 127.0.0.1 の同じ番号を
+		# 持っていると要求が向こうへ行き 401 で弾かれる
+		echo "  見えていますが要求が届きません（unreachable）。" >&2
+		echo "  別プロジェクトの Editor と待ち受けの番号を取り合っている可能性があります。" >&2
+		echo "  com.unity.pipeline が 0.8 より前なら、上げると解けます。" >&2
+	elif ! printf '%s' "$filtered" | grep -q '"state"'; then
 		echo "  他のプロジェクトの Editor は見えています（${count} 台）が、これは見えません。" >&2
 		echo "  開いた直後は取り込みが終わるまで登録されません。少し待ってから試してください。" >&2
 	else

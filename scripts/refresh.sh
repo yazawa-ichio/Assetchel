@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 変更を Editor へ取り込み、コンパイルが終わるまで待つ。
+# 変更を Editor へ取り込み、コンパイルが終わるまで待つ。通ったかどうかも返す。
 #
 #   scripts/refresh.sh
 #   scripts/refresh.sh 300      # 待つ上限（秒）。既定 180
@@ -8,10 +8,13 @@
 # 外から操作するときは eval.sh の前にこれを通す。そうしないと、直したはずの型が
 # 見えないまま eval.sh が「そんな型は無い」と言う。
 #
-# 自動取り込みの設定には頼らず、取り込みとコンパイルを明示的に要求する。
+# パイプラインの script recompile を使う。フォーカスが無くても動き、新しく足した
+# ファイルも拾う。自動取り込みの設定には頼らない。
 #
-# **通ったかどうかは見ない。** 待つのは「動きが止まるまで」で、コンパイルが
-# 失敗していれば次の eval.sh や run.sh がそこで落ちる。
+# 終了コード:
+#   0  コンパイルが通った（直すものが無かった場合も含む）
+#   6  コンパイルが通らなかった。エラーを標準エラーへ出す
+#   4  上限まで待っても終わらなかった / Editor に繋がらない
 #
 # プロジェクトパスはこのスクリプトの位置から決まる。引数でも環境変数でも変えられない。
 set -euo pipefail
@@ -31,40 +34,58 @@ case "$LIMIT" in
 esac
 
 # コンパイル中やドメインの再読み込み中は繋がらないことがある。
-# 待っている間の失敗は異常ではないので、短い timeout で諦めて次の周回へ回す
+# 待っている間の失敗は異常ではないので、終了コードは見ずに中身で判断する
 send() {
-	unity command eval "$1" \
+	unity command "$@" \
 		--project-path "$PROJECT_WIN" \
 		--timeout 20 \
-		--no-banner --non-interactive --format json 2>/dev/null || true
+		--format json --no-banner --non-interactive 2>/dev/null || true
 }
 
-send 'UnityEditor.AssetDatabase.Refresh(UnityEditor.ImportAssetOptions.ForceUpdate);
-UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation();' >/dev/null
+# {"status":"compiling", ...} から1つの欄を取り出す
+field() {
+	sed -n "s/.*\"$1\": *\"\{0,1\}\([A-Za-z_]*\)\"\{0,1\}.*/\1/p" | head -1
+}
+
+fail() {
+	echo "コンパイルが通りませんでした。" >&2
+	# errors は配列のまま出す。形を決め打ちして崩すより、そのまま見せる
+	printf '%s\n' "$1" | sed -n 's/.*"errors": *\(\[.*\]\).*/  \1/p' >&2
+	echo "  詳しくは Editor の Console か Logs/Editor.log" >&2
+	exit 6
+}
+
+START="$(send script recompile)"
+case "$(printf '%s' "$START" | field status)" in
+failed)
+	# 直すものは無いが、既にコンパイルが通っていない
+	fail "$(send script recompile_status)"
+	;;
+'')
+	echo "script recompile に返事がありません。" >&2
+	exit 4
+	;;
+esac
 echo "取り込みとコンパイルを要求しました。終わるまで待ちます（上限 ${LIMIT} 秒）"
 
 DEADLINE=$(( $(date +%s) + LIMIT ))
-IDLE=0
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-	STATE="$(send 'return UnityEditor.EditorApplication.isCompiling
-	|| UnityEditor.EditorApplication.isUpdating ? "busy" : "idle";' \
-		| sed -n 's/.*"result": *"\([a-z]*\)".*/\1/p' | head -1)"
-	if [ "$STATE" = "idle" ]; then
-		IDLE=$((IDLE + 1))
-	else
-		IDLE=0
-	fi
-	# 2回続けて idle なら落ち着いたと見なす。要求した直後はまだ動き出して
-	# いないことがあり、1回だけの idle では取りこぼす
-	if [ "$IDLE" -ge 2 ]; then
+	RESULT="$(send script recompile_status)"
+	case "$(printf '%s' "$RESULT" | field status)" in
+	completed | up_to_date)
+		# 終わったことと通ったことは別。結果の欄を見る
+		if [ "$(printf '%s' "$RESULT" | field failed)" = "true" ] \
+			|| [ "$(printf '%s' "$RESULT" | field compilationFailed)" = "true" ]; then
+			fail "$RESULT"
+		fi
 		echo "終わりました"
 		exit 0
-	fi
+		;;
+	esac
 	sleep 2
 done
 
 echo "${LIMIT} 秒待っても終わりませんでした。" >&2
-echo "  Editor がコンパイルを始めていない可能性があります。" >&2
-echo "  Editor の画面を見て、進んでいるか・エラーで止まっていないかを確かめてください。" >&2
+echo "  Editor の画面を見て、進んでいるか・ダイアログで止まっていないかを確かめてください。" >&2
 echo "  待つ時間を延ばす: scripts/refresh.sh 600" >&2
 exit 4
